@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CWE-639 Home Lab</title>
+    <style>
+      :root {
+        --bg: #f2f1ed;
+        --paper: #fffdf8;
+        --ink: #22201c;
+        --accent: #b84525;
+        --accent-2: #0f7c6b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+        color: var(--ink);
+        background: radial-gradient(circle at 20% 10%, #fff4d6, transparent 35%),
+          radial-gradient(circle at 80% 0%, #dbf4f0, transparent 35%),
+          var(--bg);
+      }
+      .wrap {
+        max-width: 980px;
+        margin: 2rem auto;
+        padding: 1rem;
+      }
+      .card {
+        background: var(--paper);
+        border: 2px solid #e7ddc8;
+        border-radius: 14px;
+        padding: 1rem;
+        margin-bottom: 1rem;
+      }
+      h1, h2 { margin-top: 0; }
+      input, button, textarea, select {
+        width: 100%;
+        padding: 0.6rem;
+        margin: 0.3rem 0;
+        border: 1px solid #c6baa0;
+        border-radius: 8px;
+        font: inherit;
+      }
+      button {
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.secondary { background: var(--accent-2); }
+      pre {
+        background: #1d1b1a;
+        color: #f8f2e3;
+        padding: 0.8rem;
+        border-radius: 10px;
+        overflow: auto;
+        min-height: 100px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+      }
+      @media (max-width: 768px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+      .muted { color: #6b6458; font-size: 0.92rem; }
+      .badge {
+        display: inline-block;
+        background: #efe8d3;
+        padding: 0.2rem 0.5rem;
+        border-radius: 999px;
+        margin-right: 0.4rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>CWE-639 Home Lab: IDOR / Broken Access Control</h1>
+      <p class="muted">Practice exploit and remediation flows with vulnerable and secure endpoints side-by-side.</p>
+
+      <div class="card">
+        <h2>1) Login</h2>
+        <p class="muted">Try <code>alice@acme.local / Password123!</code></p>
+        <div class="grid">
+          <div>
+            <label>Email</label>
+            <input id="email" value="alice@acme.local" />
+          </div>
+          <div>
+            <label>Password</label>
+            <input id="password" value="Password123!" type="password" />
+          </div>
+        </div>
+        <button id="loginBtn">Login</button>
+        <p id="whoami" class="muted"></p>
+      </div>
+
+      <div class="card">
+        <h2>2) Send Request</h2>
+        <label>Mode</label>
+        <select id="mode">
+          <option value="vuln">Vulnerable API</option>
+          <option value="secure">Secure API</option>
+        </select>
+
+        <label>Method</label>
+        <select id="method">
+          <option>GET</option>
+          <option>PATCH</option>
+        </select>
+
+        <label>Path (without /api/{mode})</label>
+        <input id="path" value="/users/1/profile" />
+
+        <label>JSON Body (PATCH only)</label>
+        <textarea id="body">{"shippingAddress":"999 Evil St"}</textarea>
+
+        <button id="sendBtn" class="secondary">Send</button>
+        <pre id="result"></pre>
+      </div>
+
+      <div class="card">
+        <h2>Quick Targets</h2>
+        <span class="badge">/users/2/profile</span>
+        <span class="badge">/invoices/2001</span>
+        <span class="badge">/tenants/globex/reports/rpt-globex-1</span>
+        <span class="badge">/documents/98f7722f-d8f7-462b-8b2b-bf484f8f2ffd/download</span>
+        <p class="muted">Flip between vulnerable and secure mode using the same token.</p>
+      </div>
+    </div>
+
+    <script>
+      let token = "";
+
+      async function login() {
+        const email = document.getElementById("email").value;
+        const password = document.getElementById("password").value;
+        const response = await fetch("/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          document.getElementById("result").textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+
+        token = data.token;
+        document.getElementById("whoami").textContent = `Logged in as ${data.user.email} (role=${data.user.role}, tenant=${data.user.tenantId})`;
+        document.getElementById("result").textContent = JSON.stringify(data, null, 2);
+      }
+
+      async function sendRequest() {
+        const mode = document.getElementById("mode").value;
+        const method = document.getElementById("method").value;
+        const path = document.getElementById("path").value;
+        const rawBody = document.getElementById("body").value;
+
+        const init = {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "content-type": "application/json"
+          }
+        };
+
+        if (method !== "GET") {
+          try {
+            init.body = JSON.stringify(JSON.parse(rawBody));
+          } catch {
+            document.getElementById("result").textContent = "Body must be valid JSON";
+            return;
+          }
+        }
+
+        const response = await fetch(`/api/${mode}${path}`, init);
+        const data = await response.json();
+        document.getElementById("result").textContent = JSON.stringify({
+          status: response.status,
+          mode,
+          method,
+          path,
+          data
+        }, null, 2);
+      }
+
+      document.getElementById("loginBtn").addEventListener("click", login);
+      document.getElementById("sendBtn").addEventListener("click", sendRequest);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+services:
+  cwe639-lab:
+    build: ./app
+    container_name: cwe639-lab
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - JWT_SECRET=replace-with-your-own-secret
